@@ -22,6 +22,9 @@
 - If an error unrelated to what you are testing occurs within the test code, instead of using a panic triggered by methods such as `unwrap` or `expect`, set the return type of the test function to `Result<(), Box<dyn std::error::Error>>`.
 - When performing parameterized testing, you generally do not test multiple cases within a single test. However, if the subject under test is simple, it is acceptable to test multiple cases within a single test function using test sequences or loops to reduce the number of small test functions.
 - When performing parameterized tests, use a macro like [`test_operation_with_data_without_nan_values`](src/decoder/tests.rs) to group a series of tests into a single block.
+- Tests for traits and `derive` macros provided by `grib-template-helpers` and `grib-template-derive` should be written within those crates. The only tests that should be included in the `grib` crate are the following:
+  - Doctests that demonstrate usage and output to users
+  - Tests that depend on macro arguments or context when used within the `grib` crate
 
 ## Guidelines for documentation work
 
