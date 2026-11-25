@@ -46,6 +46,7 @@ use as_grib_signed::AsGribSigned;
 /// });
 /// assert_eq!(actual, expected);
 /// ```
+#[doc(notable_trait(color="green"))]
 pub trait TryFromSlice {
     /// Performs reading. The `pos` argument is a variable storing the starting
     /// position for reading within the slice.

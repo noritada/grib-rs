@@ -1,3 +1,5 @@
+#![feature(doc_notable_trait)]
+
 pub use code_table::CodeTable;
 pub use dump::{DocOverrides, Dump, DumpField, Dumpable, write_position_column};
 pub use try_from_slice::{TryEnumFromSlice, TryFromSlice, TryFromSliceResult};
