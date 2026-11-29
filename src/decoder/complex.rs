@@ -305,10 +305,6 @@ where
     fn next(&mut self) -> Option<Self::Item> {
         self.stream.next().map(|v| v * self.inc + self.offset)
     }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        self.stream.size_hint()
-    }
 }
 
 #[derive(Clone)]

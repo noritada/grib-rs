@@ -29,13 +29,6 @@ where
             Self::NonZeroLength(inner) => inner.next(),
         }
     }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        match self {
-            Self::ZeroLength(inner) => inner.size_hint(),
-            Self::NonZeroLength(inner) => inner.size_hint(),
-        }
-    }
 }
 
 pub(crate) struct Simple<'d>(

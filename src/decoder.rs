@@ -353,22 +353,6 @@ impl<'d> Iterator for Grib2ValueIterator<'d> {
             Self::SigI(inner) => inner.next(),
         }
     }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        match self {
-            Self::SigSTNS(inner) => inner.size_hint(),
-            Self::SigSC(inner) => inner.size_hint(),
-            Self::SigSSCI(inner) => inner.size_hint(),
-            Self::SigSI(inner) => inner.size_hint(),
-            #[cfg(any(
-                feature = "jpeg2000-unpack-with-openjpeg",
-                feature = "jpeg2000-unpack-with-hayro"
-            ))]
-            Self::SigSIm(inner) => inner.size_hint(),
-            Self::SigSNV(inner) => inner.size_hint(),
-            Self::SigI(inner) => inner.size_hint(),
-        }
-    }
 }
 
 /// User-configurable limits for decoding. Use this struct if your application
