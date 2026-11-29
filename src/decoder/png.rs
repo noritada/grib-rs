@@ -46,8 +46,12 @@ impl<'d> Grib2GpvUnpack for Png<'d> {
         // - 32 : Treat as RGB w/ alpha sample colour image (each component
         //   having 8-bit depth)
 
-        let buf = read_image_buffer(target.sect7_payload(), template.simple.num_bits)
-            .map_err(|e| DecodeError::from(format!("PNG decode error: {e}")))?;
+        let buf = read_image_buffer(
+            target.sect7_payload(),
+            template.simple.num_bits,
+            target.num_encoded_points(),
+        )
+        .map_err(|e| DecodeError::from(format!("PNG decode error: {e}")))?;
         let iter = NBitwiseIterator::new(buf, usize::from(template.simple.num_bits));
         let iter = NonZeroSimplePackingDecoder::new(iter, &template.simple);
         let iter = SimplePackingDecoder::NonZeroLength(iter);
@@ -55,7 +59,7 @@ impl<'d> Grib2GpvUnpack for Png<'d> {
     }
 }
 
-fn read_image_buffer(buf: &[u8], num_bits: u8) -> Result<Vec<u8>, String> {
+fn read_image_buffer(buf: &[u8], num_bits: u8, num_points: usize) -> Result<Vec<u8>, String> {
     let reader = std::io::Cursor::new(&buf);
     let decoder = png::Decoder::new(reader);
     let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
@@ -64,7 +68,26 @@ fn read_image_buffer(buf: &[u8], num_bits: u8) -> Result<Vec<u8>, String> {
         .ok_or("Getting output buffer size failed")?;
     let mut out_buf = vec![0; buf_size];
     let info = reader.next_frame(&mut out_buf).map_err(|e| e.to_string())?;
-    if info.height > 1 && matches!(num_bits, 1 | 2 | 4) && info.bit_depth as u8 == num_bits {
+    let pixel_count = u64::from(info.width) * u64::from(info.height);
+    if pixel_count != num_points as u64 {
+        return Err(format!(
+            "image has {pixel_count} pixels, expected {num_points}"
+        ));
+    }
+    let matches_template = match (info.color_type, info.bit_depth) {
+        (png::ColorType::Grayscale, depth) => depth as u8 == num_bits,
+        (png::ColorType::Rgb, png::BitDepth::Eight) => num_bits == 24,
+        (png::ColorType::Rgba, png::BitDepth::Eight) => num_bits == 32,
+        _ => false,
+    };
+    if !matches_template {
+        return Err(format!(
+            "image format {:?} {:?} does not match {num_bits} bits per point",
+            info.color_type, info.bit_depth
+        ));
+    }
+
+    if info.height > 1 && matches!(num_bits, 1 | 2 | 4) {
         let bits_per_pixel = usize::from(num_bits);
         let pixels_per_byte = 8 / bits_per_pixel;
         let last_byte_bits = (info.width as usize % pixels_per_byte) * bits_per_pixel;
@@ -245,6 +268,30 @@ mod tests {
 
             assert_eq!(actual, expected, "{depth:?} scanlines");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn decode_png_rejects_wrong_point_count() -> Result<(), Box<dyn std::error::Error>> {
+        let image = encode_png(2, 1, png::ColorType::Grayscale, png::BitDepth::One, &[0x40])?;
+        let decoder = png_decoder(3, 1, &image)?;
+
+        assert!(matches!(decoder.dispatch(), Err(GribError::DecodeError(_))));
+        Ok(())
+    }
+
+    #[test]
+    fn decode_png_rejects_wrong_bit_depth() -> Result<(), Box<dyn std::error::Error>> {
+        let image = encode_png(
+            2,
+            1,
+            png::ColorType::Grayscale,
+            png::BitDepth::Eight,
+            &[42, 192],
+        )?;
+        let decoder = png_decoder(2, 1, &image)?;
+
+        assert!(matches!(decoder.dispatch(), Err(GribError::DecodeError(_))));
         Ok(())
     }
 

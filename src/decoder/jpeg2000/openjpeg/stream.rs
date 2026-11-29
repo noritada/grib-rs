@@ -77,6 +77,26 @@ extern "C" fn buf_read_stream_free_fn(p_data: *mut c_void) {
 
 pub(crate) struct Stream(*mut opj::opj_stream_t);
 
+#[cfg(test)]
+mod tests {
+    use super::Slice;
+
+    #[test]
+    fn slice_reads_after_seeking_and_stops_at_eof() {
+        let mut slice = Slice::new(&[1, 2, 3]);
+        let mut out = [0; 2];
+
+        assert_eq!(slice.read_into(&mut out), Some(2));
+        assert_eq!(out, [1, 2]);
+        assert_eq!(slice.seek(0), 0);
+        assert_eq!(slice.read_into(&mut out), Some(2));
+        assert_eq!(out, [1, 2]);
+        assert_eq!(slice.read_into(&mut out), Some(1));
+        assert_eq!(out[0], 3);
+        assert_eq!(slice.read_into(&mut out), None);
+    }
+}
+
 impl Drop for Stream {
     fn drop(&mut self) {
         unsafe {

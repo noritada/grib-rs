@@ -26,13 +26,16 @@ impl Stream {
         }
 
         let result = unsafe { aec_decode(&mut self.0, AEC_FLUSH as i32) };
+        let fully_decoded = self.0.avail_out == 0;
+        let end_result = unsafe { aec_decode_end(&mut self.0) };
         if result as u32 != AEC_OK {
             return Err("aec_decode() failed");
         }
-
-        let result = unsafe { aec_decode_end(&mut self.0) };
-        if result as u32 != AEC_OK {
+        if end_result as u32 != AEC_OK {
             return Err("aec_decode_end() failed");
+        }
+        if !fully_decoded {
+            return Err("CCSDS data contains fewer samples than expected");
         }
 
         Ok(())
