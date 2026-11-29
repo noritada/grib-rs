@@ -168,6 +168,7 @@ fn decode_complex_packing<'a>(
     {
         return Err(DecodeError::LengthMismatch);
     }
+    let num_nonlast_groups = num_groups - 1;
     let params_end_octet = sect7_offset;
     let group_refs_end_octet = params_end_octet
         .checked_add(get_octet_length(num_bits, num_groups)?)
@@ -207,7 +208,7 @@ fn decode_complex_packing<'a>(
         BitStream::new(
             &sect7_data[group_widths_end_octet..group_lens_end_octet],
             usize::from(complex_param.num_group_len_bits),
-            num_groups - 1,
+            num_nonlast_groups,
         )
         .map(|length| {
             length
@@ -215,7 +216,7 @@ fn decode_complex_packing<'a>(
                 .and_then(|length| length.checked_add(complex_param.group_len_ref))
                 .ok_or(DecodeError::LengthMismatch)
         })
-        .take(num_groups - 1)
+        .take(num_nonlast_groups)
         .chain(iter::once(Ok(complex_param.group_len_last))),
     )
     .try_fold(0_usize, |total, (width, length)| {
@@ -257,12 +258,12 @@ fn decode_complex_packing<'a>(
         BitStream::new(
             &sect7_data[group_widths_end_octet..group_lens_end_octet],
             usize::from(complex_param.num_group_len_bits),
-            num_groups - 1,
+            num_nonlast_groups,
         ),
         complex_param.group_len_ref,
         u32::from(complex_param.group_len_inc),
     )
-    .take(num_groups - 1)
+    .take(num_nonlast_groups)
     .chain(iter::once(complex_param.group_len_last));
 
     Ok(ComplexPackingValueDecodeIterator::new(
