@@ -124,15 +124,15 @@ mod tests {
         let expected: Vec<f32> = vec![7.987_831_6e-7, 9.030_913e-7];
 
         let iter = NBitwiseIterator::new(&input, usize::from(param.num_bits));
-        let actual = NonZeroSimplePackingDecoder::new(iter, &param).collect::<Vec<_>>();
-
-        assert_eq!(actual.len(), expected.len());
-        let mut i = 0;
-        while i < actual.len() {
-            assert!(actual[i] < expected[i] + 0.00000001);
-            assert!(actual[i] > expected[i] - 0.00000001);
-            i += 1;
+        let mut decoded = NonZeroSimplePackingDecoder::new(iter, &param);
+        for expected in expected {
+            assert!(
+                decoded
+                    .next()
+                    .is_some_and(|actual| (actual - expected).abs() < 1e-8)
+            );
         }
+        assert_eq!(decoded.next(), None);
     }
 
     #[test]

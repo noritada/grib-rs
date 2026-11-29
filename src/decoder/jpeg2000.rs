@@ -228,6 +228,26 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "jpeg2000-unpack-with-openjpeg")]
+    fn openjpeg_iterator_reports_remaining_samples() -> Result<(), Box<dyn std::error::Error>> {
+        let file = File::open(crate::test_utils::data::grib2::CMC_GLB)?;
+        let grib2 = crate::from_reader(BufReader::new(file))?;
+        let (_, submessage) = grib2.iter().next().ok_or("GRIB file has no submessages")?;
+        let decoder = crate::Grib2SubmessageDecoder::from(submessage)?;
+        let count = decoder.num_encoded_points();
+        let mut decoded =
+            openjpeg::decode_j2k(decoder.sect7_payload()).map_err(crate::GribError::from)?;
+
+        assert_eq!(decoded.size_hint(), (count, Some(count)));
+        assert!(decoded.next().is_some());
+        assert_eq!(decoded.size_hint(), (count - 1, Some(count - 1)));
+        assert!(decoded.nth(count - 2).is_some());
+        assert_eq!(decoded.size_hint(), (0, Some(0)));
+        assert_eq!(decoded.next(), None);
+        Ok(())
+    }
+
+    #[test]
     fn jpeg2000_rejects_empty_codestream() {
         assert!(decode_j2k(&[], 1, None, None).is_err());
     }

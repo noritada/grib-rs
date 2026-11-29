@@ -111,15 +111,16 @@ mod test {
         ($(($name:ident, $bitmap:expr, $values:expr, $len:expr, $expected:expr $(,)?)),* $(,)?) => ($(
             #[test]
             fn $name() {
-                let iter = BitmapDecodeIterator::new($bitmap.iter(), $values.into_iter(), $len);
-                let actual = iter.collect::<Vec<_>>();
-                let expected = $expected;
-
-                assert_eq!(actual.len(), expected.len());
-                actual
-                    .iter()
-                    .zip(expected.iter())
-                    .all(|(a, b)| (a.is_nan() && b.is_nan()) || (a == b));
+                let mut iter = BitmapDecodeIterator::new($bitmap.iter(), $values.into_iter(), $len);
+                for expected in $expected {
+                    let actual = iter.next();
+                    if expected.is_nan() {
+                        assert!(actual.is_some_and(f32::is_nan));
+                    } else {
+                        assert_eq!(actual, Some(expected));
+                    }
+                }
+                assert_eq!(iter.next(), None);
             }
         )*);
     }
