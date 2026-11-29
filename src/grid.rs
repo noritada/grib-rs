@@ -168,6 +168,7 @@ impl<T: GridShortName + ?Sized> GridShortName for &T {
 ///
 /// Coordinates are returned as `(latitude, longitude)` in degrees using
 /// double-precision (`f64`) values.
+#[cfg_attr(docsrs, doc(notable_trait(color = "blue")))]
 pub trait LatLons {
     type Iter<'a>: Iterator<Item = (f64, f64)>
     where

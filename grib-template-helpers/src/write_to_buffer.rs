@@ -47,6 +47,7 @@ use to_grib_signed::ToGribSigned as _;
 /// assert_eq!(result, Err("destination buffer is too small"));
 /// assert_eq!(buf, vec![0; 8]);
 /// ```
+#[cfg_attr(docsrs, doc(notable_trait(color = "green")))]
 pub trait WriteToBuffer {
     /// Performs writing and returns the number of bytes used.
     fn write_to_buffer(&self, buf: &mut [u8]) -> Result<usize, &'static str>;
