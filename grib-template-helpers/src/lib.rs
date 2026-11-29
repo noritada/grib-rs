@@ -1,4 +1,4 @@
-#![feature(doc_notable_trait)]
+#![cfg_attr(docsrs, feature(doc_notable_trait))]
 
 pub use code_table::CodeTable;
 pub use dump::{DocOverrides, Dump, DumpField, Dumpable, write_position_column};

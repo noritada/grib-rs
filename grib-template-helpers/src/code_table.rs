@@ -1,7 +1,7 @@
 /// Resolves a code using external information supplied by the caller.
 ///
 /// Use `&()` for context-independent lookups.
-#[doc(notable_trait(color="green"))]
+#[cfg_attr(docsrs, doc(notable_trait(color = "green")))]
 pub trait CodeTable<C: ?Sized = ()> {
     /// Whether any entry in the entire table defines a unit.
     ///
