@@ -109,14 +109,12 @@ where
         if new_pos == self.pos {
             val >>= 8 - new_offset;
         } else {
-            let mut pos = self.pos + 1;
-            while pos < new_pos {
-                val = (val << 8) | u32::from(slice[pos]);
-                pos += 1;
+            for octet in &slice[self.pos + 1..new_pos] {
+                val = (val << 8) | u32::from(*octet);
             }
             if new_offset > 0 {
                 let shift = 8 - new_offset;
-                let last_val = u32::from(slice[pos]) >> shift;
+                let last_val = u32::from(slice[new_pos]) >> shift;
                 val = (val << new_offset) | last_val;
             }
         }
@@ -132,12 +130,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fixed_value_iterator_not_crashing_after_iteration_finished() {
-        let length = 2;
-        let mut iter = FixedValueIterator::new(1u8, length);
-        for _ in 0..length + 1 {
-            let _val = iter.next();
-        }
+    fn fixed_value_iterator_reports_remaining_values_and_ends() {
+        let mut iter = FixedValueIterator::new(7u8, 2);
+        assert_eq!(iter.size_hint(), (2, Some(2)));
+        assert_eq!(iter.next(), Some(7));
+        assert_eq!(iter.size_hint(), (1, Some(1)));
+        assert_eq!(iter.next(), Some(7));
+        assert_eq!(iter.next(), None);
+    }
+
+    #[test]
+    fn bit_stream_decodes_constant_and_packed_values() {
+        let mut constant = BitStream::new([], 0, 2);
+        assert_eq!(constant.next(), Some(0));
+        assert_eq!(constant.next(), Some(0));
+        assert_eq!(constant.next(), None);
+
+        let mut packed = BitStream::new([0x12], 4, 2);
+        assert_eq!(packed.next(), Some(1));
+        assert_eq!(packed.next(), Some(2));
+        assert_eq!(packed.next(), None);
     }
 
     #[test]
