@@ -170,6 +170,29 @@ mod tests {
     }
 
     #[test]
+    fn codestream_tile_count_accounts_for_origin() {
+        let mut codestream = codestream_header();
+        for offset in [8, 12] {
+            codestream[offset..offset + 4].copy_from_slice(&2u32.to_be_bytes());
+        }
+        for offset in [16, 20, 32, 36] {
+            codestream[offset..offset + 4].copy_from_slice(&1u32.to_be_bytes());
+        }
+
+        assert!(validate_codestream_layout(&codestream, Some(1)).is_ok());
+    }
+
+    #[test]
+    fn codestream_rejects_invalid_tile_dimensions() {
+        for (offset, value) in [(24, 0u32), (28, 0), (32, 1), (36, 1)] {
+            let mut codestream = codestream_header();
+            codestream[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+
+            assert!(validate_codestream_layout(&codestream, None).is_err());
+        }
+    }
+
+    #[test]
     fn codestream_tile_count_has_no_fixed_limit() {
         let mut codestream = codestream_header();
         codestream[8..12].copy_from_slice(&4097u32.to_be_bytes());
