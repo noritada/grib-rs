@@ -1,4 +1,6 @@
-use grib_template_helpers::TryFromSlice;
+// Do not import the traits provided by `grib_template_helpers` at the top
+// level. We want to verify that the build succeeds even if those traits are not
+// in scope.
 
 #[derive(Debug, PartialEq, grib_template_derive::TryFromSlice)]
 pub struct Params {
@@ -68,6 +70,8 @@ pub struct TupleStruct(
 );
 
 fn main() {
+    use grib_template_helpers::TryFromSlice;
+
     let buf = vec![
         0x01_u8, 0xff, 0x00, 0xff, 0x00, 0x3f, 0x80, 0x00, 0x00, 0xf0, 0x0f, 0x01, 0xf0, 0xf1,
         0xf2, 0xf3, 0xf4, 0xf5, 0xf6, 0xf7, 0xf0, 0xf1, 0xf0, 0xf1, 0x08, 0x01, 0x02, 0x03, 0x04,

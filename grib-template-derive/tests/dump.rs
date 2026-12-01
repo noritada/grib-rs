@@ -1,4 +1,6 @@
-use grib_template_helpers::{DocOverrides, Dump};
+// Do not import the traits provided by `grib_template_helpers` at the top
+// level. We want to verify that the build succeeds even if those traits are not
+// in scope.
 
 #[derive(grib_template_derive::Dump)]
 pub struct Params {
@@ -82,6 +84,8 @@ pub struct DecimalValue(
 );
 
 fn main() {
+    use grib_template_helpers::{DocOverrides, Dump};
+
     let params = Params {
         field1: 1,
         field2: 2,
