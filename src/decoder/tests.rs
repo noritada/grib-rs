@@ -1,5 +1,55 @@
 use crate::{Grib2SubmessageDecoder, test_utils};
 
+#[test]
+fn decoded_values_stop_at_declared_point_count() -> Result<(), Box<dyn std::error::Error>> {
+    for (num_bits, payload, expected) in [
+        (0, &[][..], [0.0, 0.0, 0.0]),
+        (8, &[1, 2, 3][..], [1.0, 2.0, 3.0]),
+    ] {
+        let mut sect5 = vec![0, 0, 0, 21, 5, 0, 0, 0, 3, 0, 0];
+        sect5.extend_from_slice(&[0; 10]);
+        sect5[19] = num_bits;
+        let sect6 = vec![0, 0, 0, 6, 6, 255];
+        let mut sect7 = ((payload.len() + 5) as u32).to_be_bytes().to_vec();
+        sect7.push(7);
+        sect7.extend_from_slice(payload);
+
+        let decoder = Grib2SubmessageDecoder::new(3, sect5, sect6, sect7)?;
+        assert_eq!(decoder.dispatch()?.take(4).collect::<Vec<_>>(), expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn decoder_rejects_wrong_section_number_and_length() {
+    let mut sect5 = vec![0, 0, 0, 21, 5, 0, 0, 0, 1, 0, 0];
+    sect5.extend_from_slice(&[0; 10]);
+    let sect6 = vec![0, 0, 0, 6, 6, 255];
+    let sect7 = vec![0, 0, 0, 5, 7];
+
+    for invalid in [[0, 0, 0, 6, 7, 255], [0, 0, 0, 7, 6, 255]] {
+        assert!(
+            Grib2SubmessageDecoder::new(1, sect5.clone(), invalid.to_vec(), sect7.clone()).is_err()
+        );
+    }
+    assert!(
+        Grib2SubmessageDecoder::new(1, sect5.clone(), sect6.clone(), vec![0, 0, 0, 5, 6]).is_err()
+    );
+    assert!(Grib2SubmessageDecoder::new(1, sect5, sect6, vec![0, 0, 0, 6, 7]).is_err());
+}
+
+#[test]
+fn decoder_rejects_nonfloating_original_field() -> Result<(), crate::GribError> {
+    let mut sect5 = vec![0, 0, 0, 21, 5, 0, 0, 0, 1, 0, 0];
+    sect5.extend_from_slice(&[0; 10]);
+    sect5[20] = 1;
+    let decoder =
+        Grib2SubmessageDecoder::new(1, sect5, vec![0, 0, 0, 6, 6, 255], vec![0, 0, 0, 5, 7])?;
+
+    assert!(decoder.dispatch().is_err());
+    Ok(())
+}
+
 macro_rules! test_decoder_constructor_input {
     ($(($name:ident, $sect5_bytes:expr, $sect6_bytes:expr, $sect7_bytes:expr $(,)?)),* $(,)?) => ($(
         #[test]

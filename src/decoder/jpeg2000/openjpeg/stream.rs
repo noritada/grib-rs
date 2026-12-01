@@ -59,7 +59,16 @@ extern "C" fn buf_read_stream_read_fn(
 
 extern "C" fn buf_read_stream_skip_fn(nb_bytes: i64, p_data: *mut c_void) -> i64 {
     let slice = unsafe { &mut *(p_data as *mut Slice) };
-    slice.consume(nb_bytes as usize) as i64
+    let offset = slice.offset;
+    let Ok(nb_bytes) = usize::try_from(nb_bytes) else {
+        return -1;
+    };
+    let skipped = slice.consume(nb_bytes) - offset;
+    if skipped == 0 && nb_bytes != 0 {
+        -1
+    } else {
+        skipped as i64
+    }
 }
 
 extern "C" fn buf_read_stream_seek_fn(nb_bytes: i64, p_data: *mut c_void) -> i32 {
@@ -76,6 +85,47 @@ extern "C" fn buf_read_stream_free_fn(p_data: *mut c_void) {
 }
 
 pub(crate) struct Stream(*mut opj::opj_stream_t);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_callbacks_read_and_reposition() {
+        let mut slice = Slice::new(&[10, 20, 30, 40, 50]);
+        let data = (&mut slice as *mut Slice).cast();
+        let mut out = [0u8; 2];
+        let buffer = out.as_mut_ptr().cast();
+
+        assert_eq!(buf_read_stream_read_fn(buffer, 0, data), usize::MAX);
+        assert_eq!(buf_read_stream_seek_fn(1, data), 1);
+        assert_eq!(buf_read_stream_skip_fn(2, data), 2);
+        assert_eq!(buf_read_stream_read_fn(buffer, 2, data), 2);
+        assert_eq!(out, [40, 50]);
+        assert_eq!(buf_read_stream_read_fn(buffer, 2, data), usize::MAX);
+        assert_eq!(buf_read_stream_skip_fn(1, data), -1);
+        assert_eq!(buf_read_stream_skip_fn(0, data), 0);
+        assert_eq!(buf_read_stream_seek_fn(6, data), 0);
+        assert_eq!(buf_read_stream_seek_fn(4, data), 1);
+        assert_eq!(buf_read_stream_skip_fn(-1, data), -1);
+        assert_eq!(buf_read_stream_skip_fn(2, data), 1);
+    }
+
+    #[test]
+    fn slice_reads_after_seeking_and_stops_at_eof() {
+        let mut slice = Slice::new(&[1, 2, 3]);
+        let mut out = [0; 2];
+
+        assert_eq!(slice.read_into(&mut out), Some(2));
+        assert_eq!(out, [1, 2]);
+        assert_eq!(slice.seek(0), 0);
+        assert_eq!(slice.read_into(&mut out), Some(2));
+        assert_eq!(out, [1, 2]);
+        assert_eq!(slice.read_into(&mut out), Some(1));
+        assert_eq!(out[0], 3);
+        assert_eq!(slice.read_into(&mut out), None);
+    }
+}
 
 impl Drop for Stream {
     fn drop(&mut self) {

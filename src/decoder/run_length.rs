@@ -91,6 +91,7 @@ fn rleunpack(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GribError;
 
     // This test data is based on 4-bit numbers of sample data
     // provided in JMBSC's document available in the following URL:
@@ -116,5 +117,56 @@ mod tests {
         let output: Vec<u16> = vec![0; 6065];
 
         assert_eq!(rleunpack(&input, 8, 3, None), Ok(output.into_boxed_slice()));
+    }
+
+    fn run_length_decoder(
+        points: u8,
+        max_val: u8,
+        data: &[u8],
+    ) -> Result<Grib2SubmessageDecoder, GribError> {
+        let mut sect5 = vec![0, 0, 0, 21, 5, 0, 0, 0, points, 0, 200];
+        sect5.extend_from_slice(&[8, 0, max_val, 0, 2, 1, 0, 125, 0, 250]);
+        let sect6 = vec![0, 0, 0, 6, 6, 255];
+        let mut sect7 = ((5 + data.len()) as u32).to_be_bytes().to_vec();
+        sect7.push(7);
+        sect7.extend_from_slice(data);
+        Grib2SubmessageDecoder::new(usize::from(points), sect5, sect6, sect7)
+    }
+
+    #[test]
+    fn decode_run_length_applies_decimal_scale() -> Result<(), GribError> {
+        let decoder = run_length_decoder(2, 2, &[1, 2])?;
+        let values = decoder.dispatch()?.collect::<Vec<_>>();
+
+        assert_eq!(values, [12.5, 25.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn decode_run_length_accepts_zero_repeat_count() {
+        let actual = rleunpack(&[1, 2], 8, 1, Some(1));
+
+        assert_eq!(actual.as_deref(), Ok(&[1][..]));
+    }
+
+    #[test]
+    fn decode_run_length_rejects_initial_repeat() {
+        assert!(rleunpack(&[2], 8, 1, None).is_err());
+    }
+
+    #[test]
+    fn decode_run_length_rejects_wrong_point_count() {
+        assert_eq!(
+            rleunpack(&[1], 8, 1, Some(2)),
+            Err(DecodeError::LengthMismatch)
+        );
+    }
+
+    #[test]
+    fn decode_run_length_rejects_unknown_level() -> Result<(), GribError> {
+        let decoder = run_length_decoder(1, 3, &[3])?;
+
+        assert!(matches!(decoder.dispatch(), Err(GribError::DecodeError(_))));
+        Ok(())
     }
 }

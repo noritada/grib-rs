@@ -44,21 +44,24 @@ pub(crate) fn decode_j2k(
     let samples = component
         .samples()
         .iter()
-        .map(|&sample| {
-            if !sample.is_finite()
-                || sample.fract() != 0.0
-                || sample < i32::MIN as f32
-                || sample >= i32::MAX as f32
-            {
-                return Err(DecodeError::from(
-                    "JPEG 2000 component contains an invalid integer sample",
-                ));
-            }
-            Ok(sample as i32)
-        })
+        .copied()
+        .map(checked_integer_sample)
         .collect::<Result<Vec<_>, _>>()?;
 
     Ok(samples.into_iter())
+}
+
+fn checked_integer_sample(sample: f32) -> Result<i32, DecodeError> {
+    if !sample.is_finite()
+        || sample.fract() != 0.0
+        || sample < i32::MIN as f32
+        || sample >= i32::MAX as f32
+    {
+        return Err(DecodeError::from(
+            "JPEG 2000 component contains an invalid integer sample",
+        ));
+    }
+    Ok(sample as i32)
 }
 
 fn validate_sample_count(
@@ -138,6 +141,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn integer_sample_conversion_rejects_out_of_range_and_fractional_values() {
+        assert_eq!(checked_integer_sample(i32::MIN as f32), Ok(i32::MIN));
+        assert_eq!(checked_integer_sample(42.0), Ok(42));
+        for invalid in [
+            f32::NAN,
+            f32::INFINITY,
+            0.5,
+            i32::MIN as f32 - 256.0,
+            i32::MAX as f32,
+        ] {
+            assert!(checked_integer_sample(invalid).is_err());
+        }
+    }
+
+    #[test]
     fn decoded_sample_count_is_limited() {
         assert!(validate_sample_count(4, 2, 8, Some(8)).is_ok());
         assert!(validate_sample_count(4, 2, 8, Some(7)).is_err());
@@ -159,14 +177,46 @@ mod tests {
     }
 
     #[test]
+    fn codestream_requires_a_complete_header_with_the_right_markers() {
+        let mut valid = codestream_header();
+        let short = &valid[..SIZ_HEADER_LEN - 1];
+        assert!(validate_codestream_layout(short, None).is_err());
+        valid[3] = 0;
+        assert!(validate_codestream_layout(&valid, None).is_err());
+    }
+
+    #[test]
     fn codestream_tile_count_is_limited() {
         let mut codestream = codestream_header();
-        codestream[8..12].copy_from_slice(&4u32.to_be_bytes());
+        codestream[8..12].copy_from_slice(&0x0001_0203u32.to_be_bytes());
         codestream[12..16].copy_from_slice(&2u32.to_be_bytes());
 
-        assert!(validate_codestream_layout(&codestream, Some(8)).is_ok());
-        assert!(validate_codestream_layout(&codestream, Some(7)).is_err());
+        assert!(validate_codestream_layout(&codestream, Some(132_102)).is_ok());
+        assert!(validate_codestream_layout(&codestream, Some(132_101)).is_err());
         assert!(validate_codestream_layout(&codestream, Some(0)).is_err());
+    }
+
+    #[test]
+    fn codestream_tile_count_accounts_for_origin() {
+        let mut codestream = codestream_header();
+        for offset in [8, 12] {
+            codestream[offset..offset + 4].copy_from_slice(&2u32.to_be_bytes());
+        }
+        for offset in [16, 20, 32, 36] {
+            codestream[offset..offset + 4].copy_from_slice(&1u32.to_be_bytes());
+        }
+
+        assert!(validate_codestream_layout(&codestream, Some(1)).is_ok());
+    }
+
+    #[test]
+    fn codestream_rejects_invalid_tile_dimensions() {
+        for (offset, value) in [(24, 0u32), (28, 0), (32, 1), (36, 1)] {
+            let mut codestream = codestream_header();
+            codestream[offset..offset + 4].copy_from_slice(&value.to_be_bytes());
+
+            assert!(validate_codestream_layout(&codestream, None).is_err());
+        }
     }
 
     #[test]

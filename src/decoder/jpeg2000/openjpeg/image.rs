@@ -77,13 +77,11 @@ impl Iterator for ImageIntoIter {
     type Item = i32;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.index < self.len {
-            let value = unsafe { *self.data.add(self.index) };
-            self.index += 1;
-            Some(value)
-        } else {
-            None
-        }
+        // The image owns the decoded samples for the lifetime of the iterator.
+        let samples = unsafe { std::slice::from_raw_parts(self.data, self.len) };
+        let value = *samples.get(self.index)?;
+        self.index += 1;
+        Some(value)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {

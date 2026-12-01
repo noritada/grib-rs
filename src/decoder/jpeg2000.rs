@@ -79,19 +79,24 @@ fn decode_j2k(
 ))]
 fn decode_j2k(
     bytes: &[u8],
-    _expected_samples: usize,
+    expected_samples: usize,
     _max_samples: Option<u32>,
     _max_tiles: Option<u32>,
 ) -> Result<ImageIntoIter, DecodeError> {
-    openjpeg::decode_j2k(bytes)
+    let decoded = openjpeg::decode_j2k(bytes)?;
+    let (decoded_samples, _) = decoded.size_hint();
+    if decoded_samples != expected_samples {
+        return Err(DecodeError::from(format!(
+            "JPEG 2000 image has {decoded_samples} samples, expected {expected_samples}"
+        )));
+    }
+    Ok(decoded)
 }
 
 #[cfg(test)]
 mod tests {
-    #[cfg(feature = "jpeg2000-unpack-with-hayro")]
     use std::{fs::File, io::BufReader};
 
-    #[cfg(feature = "jpeg2000-unpack-with-hayro")]
     use super::*;
 
     #[test]
@@ -203,8 +208,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "jpeg2000-unpack-with-hayro")]
-    fn hayro_rejects_gfs_wave_with_mismatched_encoded_point_count()
+    fn jpeg2000_rejects_gfs_wave_with_mismatched_encoded_point_count()
     -> Result<(), Box<dyn std::error::Error>> {
         let file = File::open(crate::test_utils::data::grib2::NOAA_GFS_WAVE_HTSGW)?;
         let grib2 = crate::from_reader(BufReader::new(file))?;
@@ -212,7 +216,7 @@ mod tests {
         let decoder = crate::Grib2SubmessageDecoder::from(submessage)?;
 
         assert!(
-            hayro::decode_j2k(
+            decode_j2k(
                 decoder.sect7_payload(),
                 decoder.num_encoded_points() - 1,
                 None,
@@ -220,6 +224,47 @@ mod tests {
             )
             .is_err()
         );
+        Ok(())
+    }
+
+    #[test]
+    #[cfg(feature = "jpeg2000-unpack-with-openjpeg")]
+    fn openjpeg_iterator_reports_remaining_samples() -> Result<(), Box<dyn std::error::Error>> {
+        let file = File::open(crate::test_utils::data::grib2::CMC_GLB)?;
+        let grib2 = crate::from_reader(BufReader::new(file))?;
+        let (_, submessage) = grib2.iter().next().ok_or("GRIB file has no submessages")?;
+        let decoder = crate::Grib2SubmessageDecoder::from(submessage)?;
+        let count = decoder.num_encoded_points();
+        let mut decoded =
+            openjpeg::decode_j2k(decoder.sect7_payload()).map_err(crate::GribError::from)?;
+
+        assert_eq!(decoded.size_hint(), (count, Some(count)));
+        assert!(decoded.next().is_some());
+        assert_eq!(decoded.size_hint(), (count - 1, Some(count - 1)));
+        assert!(decoded.nth(count - 2).is_some());
+        assert_eq!(decoded.size_hint(), (0, Some(0)));
+        assert_eq!(decoded.next(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn jpeg2000_rejects_empty_codestream() {
+        assert!(decode_j2k(&[], 1, None, None).is_err());
+    }
+
+    #[test]
+    #[cfg(feature = "jpeg2000-unpack-with-hayro")]
+    fn hayro_rejects_codestream_without_end_marker() -> Result<(), Box<dyn std::error::Error>> {
+        let file = File::open(crate::test_utils::data::grib2::NOAA_GFS_WAVE_HTSGW)?;
+        let grib2 = crate::from_reader(BufReader::new(file))?;
+        let (_, submessage) = grib2.iter().next().ok_or("GRIB file has no submessages")?;
+        let decoder = crate::Grib2SubmessageDecoder::from(submessage)?;
+        let payload = decoder
+            .sect7_payload()
+            .strip_suffix(&[0xff, 0xd9])
+            .ok_or("JPEG 2000 fixture has no end-of-codestream marker")?;
+
+        assert!(decode_j2k(payload, decoder.num_encoded_points(), None, None).is_err());
         Ok(())
     }
 }
