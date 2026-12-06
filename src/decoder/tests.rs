@@ -38,6 +38,26 @@ test_decoder_constructor_input! {
     ),
 }
 
+#[test]
+fn absent_bitmap_is_not_materialized_and_requires_matching_counts() {
+    let sect5 = vec![
+        0, 0, 0, 21, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    ];
+    let sect6 = vec![0, 0, 0, 6, 6, 0xff];
+    let sect7 = vec![0, 0, 0, 5, 7];
+
+    let decoder =
+        Grib2SubmessageDecoder::new(1, sect5.clone(), sect6.clone(), sect7.clone()).unwrap();
+    assert_eq!(decoder.sect6_bytes, sect6);
+    assert_eq!(decoder.dispatch().unwrap().collect::<Vec<_>>(), [0.0]);
+    assert!(
+        Grib2SubmessageDecoder::new(2, sect5, sect6, sect7)
+            .unwrap()
+            .dispatch()
+            .is_err()
+    );
+}
+
 macro_rules! test_operation_with_data_without_nan_values {
     (
         $(
