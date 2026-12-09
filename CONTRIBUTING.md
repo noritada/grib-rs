@@ -8,6 +8,16 @@ Since this project is still in the early stage, there are so many things to do t
 
 When this project can grow to have a good community and continuous contributors, major themes will be settled and more descriptions will be written down.
 
+## Reporting an issue
+
+If the issue is minor and you can submit a fix at the same time you report it, you do not need to report it using GitHub Issues. GitHub Issues are primarily used for the following purposes:
+
+- To report issues that you cannot fix yourself
+- To indicate whether someone is already working on a time-consuming issue and to prevent conflicts
+- To discuss how to address an issue before beginning work on it
+
+If a fix is submitted at the same time as the issue report, the issue serves little purpose. In fact, it only increases the workload for both the writer and the reader.
+
 ## Setting up the development environment
 
 There are two key points to note when setting up the development environment for this project:
