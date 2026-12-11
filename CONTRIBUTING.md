@@ -10,7 +10,7 @@ When this project can grow to have a good community and continuous contributors,
 
 ## GitHub Issues and pull requests
 
-### Reporting an issue
+### Reporting a small issue
 
 If the issue is minor and you can submit a fix at the same time you report it, you do not need to report it using GitHub Issues. GitHub Issues are primarily used for the following purposes:
 
@@ -19,6 +19,10 @@ If the issue is minor and you can submit a fix at the same time you report it, y
 - To discuss how to address an issue before beginning work on it
 
 If a fix is submitted at the same time as the issue report, the issue serves little purpose. In fact, it only increases the workload for both the writer and the reader.
+
+### Reporting multiple issues containing multiple points
+
+If an issue you're reporting contains multiple points, break them down clearly and list them in a way that makes each item easy to understand, using bullet points or tables. LLMs tend to list these points in a rambling, unorganized manner, which makes the text very difficult to read. Refrain from doing this.
 
 ### Creating a pull request
 
