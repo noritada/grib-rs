@@ -175,20 +175,6 @@ impl Grib2SubmessageDecoder {
     pub fn dispatch(
         &self,
     ) -> Result<Grib2DecodedValues<'_, impl Iterator<Item = f32> + '_>, GribError> {
-        let bitmap = if self.sect6_bytes[5] == 0x00 {
-            let bitmap_slice = &self.sect6_bytes[6..];
-            bitmap::check_consistency(
-                self.num_points_total,
-                self.num_encoded_points(),
-                bitmap_slice,
-            )?;
-            Some(bitmap_slice.iter())
-        } else {
-            if self.num_encoded_points() != self.num_points_total {
-                return Err(GribError::DecodeError(DecodeError::LengthMismatch));
-            }
-            None
-        };
         let decoder = match &self.sect5_param.payload.template {
             DataRepresentationTemplate::_5_0(template) => {
                 Grib2ValueIterator::SigSTNS(simple::Simple(self, template).iter()?)
@@ -229,6 +215,20 @@ impl Grib2SubmessageDecoder {
             }
         };
 
+        let bitmap = if self.sect6_bytes[5] == 0x00 {
+            let bitmap_slice = &self.sect6_bytes[6..];
+            bitmap::check_consistency(
+                self.num_points_total,
+                self.num_encoded_points(),
+                bitmap_slice,
+            )?;
+            Some(bitmap_slice.iter())
+        } else {
+            if self.num_encoded_points() != self.num_points_total {
+                return Err(GribError::DecodeError(DecodeError::LengthMismatch));
+            }
+            None
+        };
         let decoder = BitmapDecodeIterator::new(bitmap, decoder, self.num_points_total);
         Ok(Grib2DecodedValues(decoder))
     }
