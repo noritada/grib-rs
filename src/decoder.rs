@@ -4,9 +4,7 @@ use crate::{
     TryFromSlice as _,
     context::{SectionBody, SubMessage},
     decoder::{
-        bitmap::{BitmapDecodeIterator, dummy_bitmap_for_nonnullable_data},
-        complex::ComplexPackingDecoded,
-        simple::SimplePackingDecoder,
+        bitmap::BitmapDecodeIterator, complex::ComplexPackingDecoded, simple::SimplePackingDecoder,
         stream::NBitwiseIterator,
     },
     def::grib2::{DataRepresentationTemplate, Section5, SectionHeader},
@@ -127,13 +125,8 @@ impl Grib2SubmessageDecoder {
         let mut pos = 0;
         let sect5_param = Section5::try_from_slice(&sect5_bytes, &mut pos)
             .map_err(|e| GribError::DecodeError(DecodeError::from(e)))?;
-        let sect6_bytes = match sect6_bytes[5] {
-            0x00 => sect6_bytes,
-            0xff => {
-                let mut sect6_bytes = sect6_bytes;
-                sect6_bytes.append(&mut dummy_bitmap_for_nonnullable_data(num_points_total));
-                sect6_bytes
-            }
+        match sect6_bytes[5] {
+            0x00 | 0xff => {}
             n => {
                 return Err(GribError::DecodeError(DecodeError::NotSupported(
                     "GRIB2 code table 6.0 (bit map indicator)",
@@ -222,14 +215,21 @@ impl Grib2SubmessageDecoder {
             }
         };
 
-        let bitmap_slice = &self.sect6_bytes[6..];
-        bitmap::check_consistency(
-            self.num_points_total,
-            self.num_encoded_points(),
-            bitmap_slice,
-        )?;
-        let decoder =
-            BitmapDecodeIterator::new(bitmap_slice.iter(), decoder, self.num_points_total);
+        let bitmap = if self.sect6_bytes[5] == 0x00 {
+            let bitmap_slice = &self.sect6_bytes[6..];
+            bitmap::check_consistency(
+                self.num_points_total,
+                self.num_encoded_points(),
+                bitmap_slice,
+            )?;
+            Some(bitmap_slice.iter())
+        } else {
+            if self.num_encoded_points() != self.num_points_total {
+                return Err(GribError::DecodeError(DecodeError::LengthMismatch));
+            }
+            None
+        };
+        let decoder = BitmapDecodeIterator::new(bitmap, decoder, self.num_points_total);
         Ok(Grib2DecodedValues(decoder))
     }
 

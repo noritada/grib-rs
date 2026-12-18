@@ -38,6 +38,42 @@ test_decoder_constructor_input! {
     ),
 }
 
+const SECTION5_FOR_BITMAP_ABSENCE_TESTS: [u8; 21] = [
+    0, 0, 0, 21, 5, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+];
+const SECTION6_FOR_BITMAP_ABSENCE_TESTS: [u8; 6] = [0, 0, 0, 6, 6, 0xff];
+const SECTION7_FOR_BITMAP_ABSENCE_TESTS: [u8; 5] = [0, 0, 0, 5, 7];
+
+#[test]
+fn absent_bitmap_is_not_materialized() -> Result<(), Box<dyn std::error::Error>> {
+    let decoder = Grib2SubmessageDecoder::new(
+        1,
+        SECTION5_FOR_BITMAP_ABSENCE_TESTS.to_vec(),
+        SECTION6_FOR_BITMAP_ABSENCE_TESTS.to_vec(),
+        SECTION7_FOR_BITMAP_ABSENCE_TESTS.to_vec(),
+    )?;
+    assert_eq!(decoder.sect6_bytes, SECTION6_FOR_BITMAP_ABSENCE_TESTS);
+    assert_eq!(decoder.dispatch()?.collect::<Vec<_>>(), [0.0]);
+    Ok(())
+}
+
+#[test]
+fn absent_bitmap_rejects_mismatched_counts() -> Result<(), Box<dyn std::error::Error>> {
+    let decoder = Grib2SubmessageDecoder::new(
+        2,
+        SECTION5_FOR_BITMAP_ABSENCE_TESTS.to_vec(),
+        SECTION6_FOR_BITMAP_ABSENCE_TESTS.to_vec(),
+        SECTION7_FOR_BITMAP_ABSENCE_TESTS.to_vec(),
+    )?;
+    assert!(matches!(
+        decoder.dispatch(),
+        Err(super::GribError::DecodeError(
+            super::DecodeError::LengthMismatch
+        ))
+    ));
+    Ok(())
+}
+
 macro_rules! test_operation_with_data_without_nan_values {
     (
         $(

@@ -3,7 +3,7 @@ use std::iter::Peekable;
 use crate::decoder::DecodeError;
 
 pub(crate) struct BitmapDecodeIterator<B: Iterator, I> {
-    bitmap: Peekable<B>,
+    bitmap: Option<Peekable<B>>,
     values: I,
     len: usize,
     offset: usize,
@@ -13,9 +13,9 @@ impl<'b, B, I> BitmapDecodeIterator<B, I>
 where
     B: Iterator<Item = &'b u8>,
 {
-    pub(crate) fn new(bitmap: B, values: I, len: usize) -> Self {
+    pub(crate) fn new(bitmap: Option<B>, values: I, len: usize) -> Self {
         Self {
-            bitmap: bitmap.peekable(),
+            bitmap: bitmap.map(Iterator::peekable),
             values,
             len,
             offset: 0,
@@ -36,13 +36,16 @@ where
         }
         self.len -= 1;
 
+        let Some(bitmap) = self.bitmap.as_mut() else {
+            return self.values.next();
+        };
         let offset = self.offset;
         let byte = if self.offset < 7 {
             self.offset += 1;
-            self.bitmap.peek()?
+            bitmap.peek()?
         } else {
             self.offset = 0;
-            self.bitmap.next()?
+            bitmap.next()?
         };
 
         if has_zero_at_offset(byte, &offset) {
@@ -63,11 +66,6 @@ const MASK: u8 = 0b10000000;
 fn has_zero_at_offset(byte: &u8, offset: &usize) -> bool {
     let masked = byte & (MASK >> offset);
     masked == 0
-}
-
-pub(crate) fn dummy_bitmap_for_nonnullable_data(num_points: usize) -> Vec<u8> {
-    let size = super::helpers::num_octets(num_points);
-    vec![0b11111111u8; size]
 }
 
 pub(crate) fn check_consistency(
@@ -111,7 +109,7 @@ mod test {
         ($(($name:ident, $bitmap:expr, $values:expr, $len:expr, $expected:expr $(,)?)),* $(,)?) => ($(
             #[test]
             fn $name() {
-                let iter = BitmapDecodeIterator::new($bitmap.iter(), $values.into_iter(), $len);
+                let iter = BitmapDecodeIterator::new(Some($bitmap.iter()), $values.into_iter(), $len);
                 let actual = iter.collect::<Vec<_>>();
                 let expected = $expected;
 
@@ -185,7 +183,7 @@ mod test {
         let values = (0..10).map(|n| n as f32).collect::<Vec<_>>();
         let values = values.into_iter();
 
-        let mut iter = BitmapDecodeIterator::new(bitmap.iter(), values, 24);
+        let mut iter = BitmapDecodeIterator::new(Some(bitmap.iter()), values, 24);
 
         assert_eq!(iter.size_hint(), (24, Some(24)));
         let _ = iter.next();
