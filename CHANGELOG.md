@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-18
+
+### Enhancements
+
+- Memory usage during decoding has been reduced for submessages without a bitmap by eliminating the allocation of a dummy bitmap.
+  (PR #280 (thanks @amoutiers))
+- The API reference now displays "notable trait" badges for `CodeTable`, `TryFromSlice`, `WriteToBuffer`, and `LatLons`, making their implementations easier to discover.
+  These badges are available in documentation built with the nightly toolchain and `--cfg docsrs`.
+  (PR #277)
+
+### Fixes
+
+- grib-template-helpers has been removed from the dependencies of grib-template-derive. The warning `` warning: unused dependency `grib-template-helpers` `` no longer appears when building grib-template-derive.
+
+### Versions
+
+```
+grib 0.21.1
+grib-cli 0.21.1
+grib-template-derive 0.3.1
+grib-template-helpers 0.3.1
+```
+
 ## [0.21.0] - 2026-11-16
 
 This release is an intermediate step toward a broader replacement of the code table and parameter access APIs.
@@ -1449,7 +1472,8 @@ grib-build 0.1.0
 grib 0.1.0
 ```
 
-[unreleased]: https://github.com/noritada/grib-rs/compare/v0.21.0...HEAD
+[unreleased]: https://github.com/noritada/grib-rs/compare/v0.21.1...HEAD
+[0.21.1]: https://github.com/noritada/grib-rs/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/noritada/grib-rs/compare/v0.20.4...v0.21.0
 [0.20.4]: https://github.com/noritada/grib-rs/compare/v0.20.3...v0.20.4
 [0.20.3]: https://github.com/noritada/grib-rs/compare/v0.20.2...v0.20.3
