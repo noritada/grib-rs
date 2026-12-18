@@ -8,6 +8,28 @@ Since this project is still in the early stage, there are so many things to do t
 
 When this project can grow to have a good community and continuous contributors, major themes will be settled and more descriptions will be written down.
 
+## GitHub Issues and pull requests
+
+### Reporting a small issue
+
+If the issue is minor and you can submit a fix at the same time you report it, you do not need to report it using GitHub Issues. GitHub Issues are primarily used for the following purposes:
+
+- To report issues that you cannot fix yourself
+- To indicate whether someone is already working on a time-consuming issue and to prevent conflicts
+- To discuss how to address an issue before beginning work on it
+
+If a fix is submitted at the same time as the issue report, the issue serves little purpose. In fact, it only increases the workload for both the writer and the reader.
+
+### Reporting multiple issues containing multiple points
+
+If an issue you're reporting contains multiple points, break them down clearly and list them in a way that makes each item easy to understand, using bullet points or tables. LLMs tend to list these points in a rambling, unorganized manner, which makes the text very difficult to read. Refrain from doing this.
+
+### Creating a pull request
+
+When submitting a fix as a pull request, do not include anything other than the fix itself and the regression tests related to that fix. It's common to fix other issues you notice while working on the original one, but in such cases, create separate pull requests. If the changes depend on the original pull request and you cannot submit multiple pull requests simultaneously, wait for the merge and submit them sequentially.
+
+If fixes unrelated to the reported issue are mixed in, it confuses reviewers, prolongs the review process, and may prevent fixes that could otherwise be merged immediately from being accepted. We appreciate your cooperation in this matter.
+
 ## Setting up the development environment
 
 There are two key points to note when setting up the development environment for this project:
