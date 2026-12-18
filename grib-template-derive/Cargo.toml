@@ -21,11 +21,11 @@ name = "tests"
 path = "tests/runner.rs"
 
 [dev-dependencies]
+grib-template-helpers = { path = "../grib-template-helpers", version = "=0.3.0" }
 trybuild = { version = "1.0.49", features = ["diff"] }
 
 [dependencies]
 csv = "1"
-grib-template-helpers = { path = "../grib-template-helpers", version = "=0.3.0" }
 proc-macro2 = "1"
 quote = "1"
 syn = "3"
