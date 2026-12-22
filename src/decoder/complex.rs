@@ -52,6 +52,7 @@ impl<'d> Grib2GpvUnpack for Complex<'d> {
 
         let unpacked_data = decode_complex_packing(
             &template.complex,
+            target.num_encoded_points(),
             sect7_data,
             0,
             template.simple.num_bits,
@@ -112,6 +113,7 @@ impl<'d> Grib2GpvUnpack for ComplexSpatial<'d> {
 
         let unpacked_data = decode_complex_packing(
             &template.complex,
+            target.num_encoded_points(),
             sect7_data,
             sect7_params.len(),
             template.simple.num_bits,
@@ -138,6 +140,7 @@ impl<'d> Grib2GpvUnpack for ComplexSpatial<'d> {
 
 pub(crate) type ComplexPackingDecoded<'d> = iter::Flatten<
     ComplexPackingValueDecodeIterator<
+        'd,
         Take<BitStream<&'d [u8]>>,
         Take<WithOffset<&'d [u8]>>,
         iter::Chain<Take<WithOffset<&'d [u8]>>, iter::Once<u32>>,
@@ -146,6 +149,7 @@ pub(crate) type ComplexPackingDecoded<'d> = iter::Flatten<
 
 fn decode_complex_packing<'a>(
     complex_param: &'a param_set::ComplexPacking,
+    num_encoded_points: usize,
     sect7_data: &'a [u8],
     sect7_offset: usize,
     num_bits: u8,
@@ -192,7 +196,7 @@ fn decode_complex_packing<'a>(
     // iterator is consumed. Calculate the required data size eagerly so that
     // truncated Section 7 data is rejected here instead of causing an
     // out-of-bounds access during decoding.
-    let required_data_bits = BitStream::new(
+    let (required_data_bits, remaining_points) = BitStream::new(
         &sect7_data[group_refs_end_octet..group_widths_end_octet],
         usize::from(complex_param.num_group_width_bits),
         num_groups,
@@ -218,20 +222,29 @@ fn decode_complex_packing<'a>(
         .take(num_groups - 1)
         .chain(iter::once(Ok(complex_param.group_len_last))),
     )
-    .try_fold(0_usize, |total, (width, length)| {
-        let width = width?;
-        let length = length?;
-        if width >= 32 {
-            return Err(DecodeError::LengthMismatch);
-        }
-        let group_bits = (width as usize)
-            .checked_mul(length as usize)
-            .ok_or(DecodeError::LengthMismatch)?;
-        total
-            .checked_add(group_bits)
-            .ok_or(DecodeError::LengthMismatch)
-    })?;
-    if get_octet_length(1, required_data_bits)? > sect7_data[group_lens_end_octet..].len() {
+    .try_fold(
+        (0_usize, num_encoded_points),
+        |(bits, remaining), (width, length)| {
+            let width = width?;
+            let length = length?;
+            if width >= 32 {
+                return Err(DecodeError::LengthMismatch);
+            }
+            let group_bits = (width as usize)
+                .checked_mul(length as usize)
+                .ok_or(DecodeError::LengthMismatch)?;
+            Ok::<_, DecodeError>((
+                bits.checked_add(group_bits)
+                    .ok_or(DecodeError::LengthMismatch)?,
+                remaining
+                    .checked_sub(length as usize)
+                    .ok_or(DecodeError::LengthMismatch)?,
+            ))
+        },
+    )?;
+    if remaining_points != 0
+        || get_octet_length(1, required_data_bits)? > sect7_data[group_lens_end_octet..].len()
+    {
         return Err(DecodeError::LengthMismatch);
     }
 
@@ -272,7 +285,7 @@ fn decode_complex_packing<'a>(
         complex_param.missing_value_management.0,
         num_bits,
         z_min,
-        sect7_data[group_lens_end_octet..].to_vec(),
+        &sect7_data[group_lens_end_octet..],
     )
     .flatten())
 }
@@ -311,19 +324,19 @@ where
 }
 
 #[derive(Clone)]
-pub(crate) struct ComplexPackingValueDecodeIterator<I, J, K> {
+pub(crate) struct ComplexPackingValueDecodeIterator<'d, I, J, K> {
     ref_iter: I,
     width_iter: J,
     length_iter: K,
     missing_value_management: u8,
     num_bits: u8,
     z_min: i32,
-    data: Vec<u8>,
+    data: &'d [u8],
     pos: usize,
     start_offset_bits: usize,
 }
 
-impl<I, J, K> ComplexPackingValueDecodeIterator<I, J, K> {
+impl<'d, I, J, K> ComplexPackingValueDecodeIterator<'d, I, J, K> {
     pub(crate) fn new(
         ref_iter: I,
         width_iter: J,
@@ -331,7 +344,7 @@ impl<I, J, K> ComplexPackingValueDecodeIterator<I, J, K> {
         missing_value_management: u8,
         num_bits: u8,
         z_min: i32,
-        data: Vec<u8>,
+        data: &'d [u8],
     ) -> Self {
         Self {
             ref_iter,
@@ -347,7 +360,45 @@ impl<I, J, K> ComplexPackingValueDecodeIterator<I, J, K> {
     }
 }
 
-impl<I, J, K, N, O, P> Iterator for ComplexPackingValueDecodeIterator<I, J, K>
+pub(crate) enum GroupValues<'d> {
+    Constant(iter::RepeatN<DecodedValue<i32>>),
+    Packed {
+        values: Take<NBitwiseIterator<&'d [u8]>>,
+        reference: u32,
+        missing1: u32,
+        missing2: u32,
+        missing_value_management: u8,
+        z_min: i32,
+    },
+}
+
+impl Iterator for GroupValues<'_> {
+    type Item = DecodedValue<i32>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Constant(values) => values.next(),
+            Self::Packed {
+                values,
+                reference,
+                missing1,
+                missing2,
+                missing_value_management,
+                z_min,
+            } => values.next().map(|value| {
+                if *missing_value_management > 0 && value == *missing1 {
+                    Missing1
+                } else if *missing_value_management == 2 && value == *missing2 {
+                    Missing2
+                } else {
+                    Normal((value + *reference) as i32 + *z_min)
+                }
+            }),
+        }
+    }
+}
+
+impl<'d, I, J, K, N, O, P> Iterator for ComplexPackingValueDecodeIterator<'d, I, J, K>
 where
     I: Iterator<Item = N>,
     J: Iterator<Item = O>,
@@ -356,7 +407,7 @@ where
     O: ToPrimitive,
     P: ToPrimitive,
 {
-    type Item = Vec<DecodedValue<i32>>;
+    type Item = GroupValues<'d>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match (
@@ -375,13 +426,14 @@ where
                 // used, so it can be set to any value.
                 let missing2 = if missing1 == 0 { 0 } else { missing1 - 1 };
 
-                if self.missing_value_management > 0 && _ref == missing1 {
-                    Some(vec![Missing1; length])
+                let value = if self.missing_value_management > 0 && _ref == missing1 {
+                    Missing1
                 } else if self.missing_value_management == 2 && _ref == missing2 {
-                    Some(vec![Missing2; length])
+                    Missing2
                 } else {
-                    Some(vec![Normal(_ref as i32 + self.z_min); length])
-                }
+                    Normal(_ref as i32 + self.z_min)
+                };
+                Some(GroupValues::Constant(iter::repeat_n(value, length)))
             }
             (Some(_ref), Some(width), Some(length)) => {
                 let (_ref, width, length) = (
@@ -394,23 +446,20 @@ where
                 let offset_byte = usize::from(offset_bits > 0);
                 let missing1: u32 = (1 << width) - 1;
                 let missing2 = missing1 - 1;
-                let group_values =
+                let values =
                     NBitwiseIterator::new(&self.data[self.pos..pos_end + offset_byte], width)
                         .with_offset(self.start_offset_bits)
-                        .take(length)
-                        .map(|v| {
-                            if self.missing_value_management > 0 && v == missing1 {
-                                Missing1
-                            } else if self.missing_value_management == 2 && v == missing2 {
-                                Missing2
-                            } else {
-                                Normal((v + _ref) as i32 + self.z_min)
-                            }
-                        })
-                        .collect::<Vec<_>>();
+                        .take(length);
                 self.pos = pos_end;
                 self.start_offset_bits = offset_bits;
-                Some(group_values)
+                Some(GroupValues::Packed {
+                    values,
+                    reference: _ref,
+                    missing1,
+                    missing2,
+                    missing_value_management: self.missing_value_management,
+                    z_min: self.z_min,
+                })
             }
             _ => None,
         }
@@ -425,6 +474,21 @@ mod tests {
     use super::*;
     use crate::def::grib2::table::{ComplexPackingMissingValueManagement, GroupSplittingMethod};
 
+    #[test]
+    fn large_constant_group_is_streamed() {
+        let mut values = ComplexPackingValueDecodeIterator::new(
+            [3_u32].into_iter(),
+            [0_u32].into_iter(),
+            [u32::MAX].into_iter(),
+            0,
+            2,
+            0,
+            &[],
+        )
+        .flatten();
+        assert_eq!(values.next(), Some(Normal(3)));
+        assert_eq!(values.next(), Some(Normal(3)));
+    }
     fn params() -> param_set::ComplexPacking {
         param_set::ComplexPacking {
             group_splitting_method: GroupSplittingMethod(1),
@@ -451,7 +515,7 @@ mod tests {
             #[test]
             fn $name() {
                 let params = $params;
-                let actual = decode_complex_packing(&params, &$data, $offset, $bits, 0);
+                let actual = decode_complex_packing(&params, 1, &$data, $offset, $bits, 0);
                 assert_eq!(actual.map(|_| ()), $expected);
             }
         )*);
@@ -534,7 +598,7 @@ mod tests {
                     num_group_len_bits: 0,
                     ..params()
                 };
-                let actual = decode_complex_packing(&params, &$data, 0, $bits, 0)
+                let actual = decode_complex_packing(&params, $groups - 1 + $last_length, &$data, 0, $bits, 0)
                     .map(|values| values.collect::<Vec<_>>());
                 assert_eq!(actual, $expected);
             }
@@ -600,7 +664,7 @@ mod tests {
 
         // References: [1, 2], widths: [1, 2], first length descriptor: 1
         // (giving a length of 2), and packed values: [0, 1] and [2, 0, 3].
-        let actual = decode_complex_packing(&params, &[0x60, 0x60, 0x40, 0x63], 0, 2, 0)
+        let actual = decode_complex_packing(&params, 5, &[0x60, 0x60, 0x40, 0x63], 0, 2, 0)
             .map(|values| values.collect::<Vec<_>>());
 
         assert_eq!(
@@ -612,7 +676,7 @@ mod tests {
     macro_rules! complex_packing_rejection_tests {
         (
             $(
-                ($name:ident, $params:expr, $data:expr, $bits:expr $(,)?)
+                ($name:ident, $params:expr, $points:expr, $data:expr, $bits:expr $(,)?)
             ),*
             $(,)?
         ) => ($(
@@ -620,7 +684,7 @@ mod tests {
             fn $name() {
                 let params = $params;
                 let data = $data;
-                let actual = decode_complex_packing(&params, &data, 0, $bits, 0);
+                let actual = decode_complex_packing(&params, $points, &data, 0, $bits, 0);
                 assert!(matches!(
                     actual,
                     Err(DecodeError::LengthMismatch)
@@ -630,11 +694,13 @@ mod tests {
     }
 
     complex_packing_rejection_tests! {
+        (complex_packing_rejects_excess_points, params(), 0, [0, 0], 0),
+        (complex_packing_rejects_missing_points, params(), 2, [0, 0], 0),
         (complex_packing_rejects_zero_groups,
             param_set::ComplexPacking {
                 num_groups: 0,
                 ..params()
-            }, [], 1),
+            }, 0, [], 1),
         (complex_packing_rejects_truncated_group_values,
             param_set::ComplexPacking {
                 num_groups: 2,
@@ -644,32 +710,32 @@ mod tests {
                 group_len_last: 4,
                 num_group_len_bits: 0,
                 ..params()
-            }, [0], 1),
+            }, 8, [0], 1),
         (complex_packing_rejects_group_widths_that_overflow_value_markers,
             param_set::ComplexPacking {
                 num_group_width_bits: 8,
                 num_group_len_bits: 0,
                 ..params()
-            }, [32, 0, 0, 0, 0], 0),
+            }, 1, [32, 0, 0, 0, 0], 0),
         (complex_packing_rejects_reference_widths_that_overflow_value_markers,
             param_set::ComplexPacking {
                 num_group_width_bits: 0,
                 ..params()
-            }, [0, 0, 0, 0, 0], 32),
+            }, 1, [0, 0, 0, 0, 0], 32),
         (complex_packing_rejects_overflowing_group_length,
             param_set::ComplexPacking {
                 num_groups: 2,
                 num_group_width_bits: 0,
                 group_len_ref: u32::MAX,
                 ..params()
-            }, [0x80], 0),
+            }, 1, [0x80], 0),
         (complex_packing_rejects_overflowing_group_width,
             param_set::ComplexPacking {
                 num_group_width_bits: 32,
                 group_width_ref: 1,
                 num_group_len_bits: 0,
                 ..params()
-            }, [0xff, 0xff, 0xff, 0xff], 0),
+            }, 1, [0xff, 0xff, 0xff, 0xff], 0),
     }
 
     #[test]
