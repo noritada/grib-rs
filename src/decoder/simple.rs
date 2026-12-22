@@ -1,4 +1,4 @@
-use num::ToPrimitive;
+use num::traits::AsPrimitive;
 
 use crate::{
     DecodeError, Grib2GpvUnpack,
@@ -19,7 +19,7 @@ pub(crate) enum SimplePackingDecoder<I> {
 impl<I, N> Iterator for SimplePackingDecoder<I>
 where
     I: Iterator<Item = N>,
-    N: ToPrimitive,
+    N: AsPrimitive<f32>,
 {
     type Item = f32;
 
@@ -27,13 +27,6 @@ where
         match self {
             Self::ZeroLength(inner) => inner.next(),
             Self::NonZeroLength(inner) => inner.next(),
-        }
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        match self {
-            Self::ZeroLength(inner) => inner.size_hint(),
-            Self::NonZeroLength(inner) => inner.size_hint(),
         }
     }
 }
@@ -89,13 +82,13 @@ impl<I> NonZeroSimplePackingDecoder<I> {
     }
 }
 
-impl<I: Iterator<Item = N>, N: ToPrimitive> Iterator for NonZeroSimplePackingDecoder<I> {
+impl<I: Iterator<Item = N>, N: AsPrimitive<f32>> Iterator for NonZeroSimplePackingDecoder<I> {
     type Item = f32;
 
     fn next(&mut self) -> Option<Self::Item> {
         match self.iter.next() {
             Some(encoded) => {
-                let encoded = encoded.to_f32().unwrap();
+                let encoded = encoded.as_();
                 let diff = encoded * self.binary_factor;
                 let value: f32 = (self.ref_val + diff) * self.decimal_factor;
                 Some(value)
@@ -124,15 +117,15 @@ mod tests {
         let expected: Vec<f32> = vec![7.987_831_6e-7, 9.030_913e-7];
 
         let iter = NBitwiseIterator::new(&input, usize::from(param.num_bits));
-        let actual = NonZeroSimplePackingDecoder::new(iter, &param).collect::<Vec<_>>();
-
-        assert_eq!(actual.len(), expected.len());
-        let mut i = 0;
-        while i < actual.len() {
-            assert!(actual[i] < expected[i] + 0.00000001);
-            assert!(actual[i] > expected[i] - 0.00000001);
-            i += 1;
+        let mut decoded = NonZeroSimplePackingDecoder::new(iter, &param);
+        for expected in expected {
+            assert!(
+                decoded
+                    .next()
+                    .is_some_and(|actual| (actual - expected).abs() < 1e-8)
+            );
         }
+        assert_eq!(decoded.next(), None);
     }
 
     #[test]

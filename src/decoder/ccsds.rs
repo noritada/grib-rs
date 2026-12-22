@@ -158,6 +158,22 @@ mod tests {
     }
 
     #[test]
+    fn ccsds_rejects_empty_compressed_data() -> Result<(), crate::GribError> {
+        let mut sect5 = vec![0, 0, 0, 25, 5, 0, 0, 0, 1, 0, 42];
+        sect5.extend_from_slice(&[0; 8]); // Reference value and scales.
+        sect5.extend_from_slice(&[8, 0, 0, 8, 0, 1]); // Bits, type, mask, block size and RSI.
+        let sect6 = vec![0, 0, 0, 6, 6, 255];
+        let sect7 = vec![0, 0, 0, 5, 7];
+        let decoder = Grib2SubmessageDecoder::new(1, sect5, sect6, sect7)?;
+
+        assert!(matches!(
+            decoder.dispatch(),
+            Err(crate::GribError::DecodeError(_))
+        ));
+        Ok(())
+    }
+
+    #[test]
     #[cfg(all(
         feature = "ccsds-unpack-with-libaec",
         feature = "ccsds-unpack-with-rust-aec"
