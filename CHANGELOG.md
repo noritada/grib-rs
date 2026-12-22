@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.2] 2026-12-22
+
+### Security fixes
+
+- Decoding untrusted GRIB2 data using complex packing, with or without spatial differencing, could exhaust memory.
+  The decoder now checks that the sum of the group lengths matches the declared number of encoded points before decoding any group values. It also decodes group values incrementally, avoiding allocation of an array for the entire group.
+  ([GHSA-w22p-jvph-q9xf] (thanks @ucsurf and @amoutiers))
+
+[GHSA-w22p-jvph-q9xf]: https://github.com/noritada/grib-rs/security/advisories/GHSA-w22p-jvph-q9xf
+
+### Versions
+
+```
+grib 0.21.2
+grib-cli 0.21.2
+```
+
 ## [0.21.1] - 2026-12-18
 
 ### Enhancements
@@ -1472,7 +1489,8 @@ grib-build 0.1.0
 grib 0.1.0
 ```
 
-[unreleased]: https://github.com/noritada/grib-rs/compare/v0.21.1...HEAD
+[unreleased]: https://github.com/noritada/grib-rs/compare/v0.21.2...HEAD
+[0.21.2]: https://github.com/noritada/grib-rs/compare/v0.21.1...v0.21.2
 [0.21.1]: https://github.com/noritada/grib-rs/compare/v0.21.0...v0.21.1
 [0.21.0]: https://github.com/noritada/grib-rs/compare/v0.20.4...v0.21.0
 [0.20.4]: https://github.com/noritada/grib-rs/compare/v0.20.3...v0.20.4
