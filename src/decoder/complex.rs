@@ -140,6 +140,7 @@ impl<'d> Grib2GpvUnpack for ComplexSpatial<'d> {
 
 pub(crate) type ComplexPackingDecoded<'d> = iter::Flatten<
     ComplexPackingValueDecodeIterator<
+        'd,
         Take<BitStream<&'d [u8]>>,
         Take<WithOffset<&'d [u8]>>,
         iter::Chain<Take<WithOffset<&'d [u8]>>, iter::Once<u32>>,
@@ -284,7 +285,7 @@ fn decode_complex_packing<'a>(
         complex_param.missing_value_management.0,
         num_bits,
         z_min,
-        sect7_data[group_lens_end_octet..].to_vec(),
+        &sect7_data[group_lens_end_octet..],
     )
     .flatten())
 }
@@ -323,19 +324,19 @@ where
 }
 
 #[derive(Clone)]
-pub(crate) struct ComplexPackingValueDecodeIterator<I, J, K> {
+pub(crate) struct ComplexPackingValueDecodeIterator<'d, I, J, K> {
     ref_iter: I,
     width_iter: J,
     length_iter: K,
     missing_value_management: u8,
     num_bits: u8,
     z_min: i32,
-    data: Vec<u8>,
+    data: &'d [u8],
     pos: usize,
     start_offset_bits: usize,
 }
 
-impl<I, J, K> ComplexPackingValueDecodeIterator<I, J, K> {
+impl<'d, I, J, K> ComplexPackingValueDecodeIterator<'d, I, J, K> {
     pub(crate) fn new(
         ref_iter: I,
         width_iter: J,
@@ -343,7 +344,7 @@ impl<I, J, K> ComplexPackingValueDecodeIterator<I, J, K> {
         missing_value_management: u8,
         num_bits: u8,
         z_min: i32,
-        data: Vec<u8>,
+        data: &'d [u8],
     ) -> Self {
         Self {
             ref_iter,
@@ -359,7 +360,45 @@ impl<I, J, K> ComplexPackingValueDecodeIterator<I, J, K> {
     }
 }
 
-impl<I, J, K, N, O, P> Iterator for ComplexPackingValueDecodeIterator<I, J, K>
+pub(crate) enum GroupValues<'d> {
+    Constant(iter::RepeatN<DecodedValue<i32>>),
+    Packed {
+        values: Take<NBitwiseIterator<&'d [u8]>>,
+        reference: u32,
+        missing1: u32,
+        missing2: u32,
+        missing_value_management: u8,
+        z_min: i32,
+    },
+}
+
+impl Iterator for GroupValues<'_> {
+    type Item = DecodedValue<i32>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Constant(values) => values.next(),
+            Self::Packed {
+                values,
+                reference,
+                missing1,
+                missing2,
+                missing_value_management,
+                z_min,
+            } => values.next().map(|value| {
+                if *missing_value_management > 0 && value == *missing1 {
+                    Missing1
+                } else if *missing_value_management == 2 && value == *missing2 {
+                    Missing2
+                } else {
+                    Normal((value + *reference) as i32 + *z_min)
+                }
+            }),
+        }
+    }
+}
+
+impl<'d, I, J, K, N, O, P> Iterator for ComplexPackingValueDecodeIterator<'d, I, J, K>
 where
     I: Iterator<Item = N>,
     J: Iterator<Item = O>,
@@ -368,7 +407,7 @@ where
     O: ToPrimitive,
     P: ToPrimitive,
 {
-    type Item = Vec<DecodedValue<i32>>;
+    type Item = GroupValues<'d>;
 
     fn next(&mut self) -> Option<Self::Item> {
         match (
@@ -387,13 +426,14 @@ where
                 // used, so it can be set to any value.
                 let missing2 = if missing1 == 0 { 0 } else { missing1 - 1 };
 
-                if self.missing_value_management > 0 && _ref == missing1 {
-                    Some(vec![Missing1; length])
+                let value = if self.missing_value_management > 0 && _ref == missing1 {
+                    Missing1
                 } else if self.missing_value_management == 2 && _ref == missing2 {
-                    Some(vec![Missing2; length])
+                    Missing2
                 } else {
-                    Some(vec![Normal(_ref as i32 + self.z_min); length])
-                }
+                    Normal(_ref as i32 + self.z_min)
+                };
+                Some(GroupValues::Constant(iter::repeat_n(value, length)))
             }
             (Some(_ref), Some(width), Some(length)) => {
                 let (_ref, width, length) = (
@@ -406,23 +446,20 @@ where
                 let offset_byte = usize::from(offset_bits > 0);
                 let missing1: u32 = (1 << width) - 1;
                 let missing2 = missing1 - 1;
-                let group_values =
+                let values =
                     NBitwiseIterator::new(&self.data[self.pos..pos_end + offset_byte], width)
                         .with_offset(self.start_offset_bits)
-                        .take(length)
-                        .map(|v| {
-                            if self.missing_value_management > 0 && v == missing1 {
-                                Missing1
-                            } else if self.missing_value_management == 2 && v == missing2 {
-                                Missing2
-                            } else {
-                                Normal((v + _ref) as i32 + self.z_min)
-                            }
-                        })
-                        .collect::<Vec<_>>();
+                        .take(length);
                 self.pos = pos_end;
                 self.start_offset_bits = offset_bits;
-                Some(group_values)
+                Some(GroupValues::Packed {
+                    values,
+                    reference: _ref,
+                    missing1,
+                    missing2,
+                    missing_value_management: self.missing_value_management,
+                    z_min: self.z_min,
+                })
             }
             _ => None,
         }
@@ -437,6 +474,21 @@ mod tests {
     use super::*;
     use crate::def::grib2::table::{ComplexPackingMissingValueManagement, GroupSplittingMethod};
 
+    #[test]
+    fn large_constant_group_is_streamed() {
+        let mut values = ComplexPackingValueDecodeIterator::new(
+            [3_u32].into_iter(),
+            [0_u32].into_iter(),
+            [u32::MAX].into_iter(),
+            0,
+            2,
+            0,
+            &[],
+        )
+        .flatten();
+        assert_eq!(values.next(), Some(Normal(3)));
+        assert_eq!(values.next(), Some(Normal(3)));
+    }
     fn params() -> param_set::ComplexPacking {
         param_set::ComplexPacking {
             group_splitting_method: GroupSplittingMethod(1),
