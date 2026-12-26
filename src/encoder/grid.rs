@@ -15,9 +15,9 @@ use crate::def::grib2::{table, template::param_set};
 ///   longitude as 0.0 and the last point’s longitude as 355.0.
 /// - For a grid extending westward from 0° to 5°W, specify the first point’s
 ///   longitude as 0.0 and the last point’s longitude as -5.0.
-/// - For a grid extending eastward from 180° to 175°W, specify the first
+/// - For a grid extending eastward from 180° to 175°E, specify the first
 ///   point’s longitude as -180.0 and the last point’s longitude as 175.0.
-/// - For a grid extending westward from 180° to 175°W, specify the first
+/// - For a grid extending westward from 180° to 175°E, specify the first
 ///   point’s longitude as 180.0 and the last point’s longitude as 175.0.
 ///
 /// Longitude values are automatically normalized during conversion to
